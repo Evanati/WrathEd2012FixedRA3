@@ -1641,21 +1641,49 @@ else if (entryType == typeof(EntryWeakReferenceType))
                         }
                     }
 
-                    // TO AVOID OUT OF INVALID ARGUMENT CRASH
-                    try
+                    // Sanitize invalid XML characters before serialization
+                    foreach (XmlAttribute document_attribute in document.SelectNodes("//@*"))
                     {
-                        document.Save(writer);
-                        stringBuilder.Replace("utf-16", "utf-8");
-                        output = stringBuilder.ToString();
-                        return true;
+                        string value = document_attribute.Value;
+                        StringBuilder sanitized = new StringBuilder();
+
+                        for (int i = 0; i < value.Length; i++)
+                        {
+                            char c = value[i];
+
+                            if (char.IsHighSurrogate(c) &&
+                                i + 1 < value.Length &&
+                                char.IsLowSurrogate(value[i + 1]))
+                            {
+                                sanitized.Append(c);
+                                sanitized.Append(value[++i]);
+                            }
+                            else if (XmlConvert.IsXmlChar(c))
+                            {
+                                sanitized.Append(c);
+                            }
+                            else
+                            {
+                                string replacement = $"[0x{(int)c:X2}]";
+
+                                System.Diagnostics.Debug.WriteLine(
+                                    $"Invalid XML character: " +
+                                    $"Element={document_attribute.OwnerElement.Name}, " +
+                                    $"Attribute={document_attribute.Name}, " +
+                                    $"Position={i}, " +
+                                    $"Character={replacement}");
+
+                                sanitized.Append(replacement);
+                            }
+                        }
+
+                        document_attribute.Value = sanitized.ToString();
                     }
-                    catch(ArgumentException e)
-                    {
-                        stringBuilder.Replace("utf-16", "utf-8");
-                        output = stringBuilder.ToString();
-                        return true;
-                    }
-                    // TO AVOID OUT OF INVALID ARGUMENT CRASH
+
+                    document.Save(writer);
+                    stringBuilder.Replace("utf-16", "utf-8");
+                    output = stringBuilder.ToString();
+                    return true;
                 }
             }
             output = "Assets of this type are not defined. Maybe you tried to load an outdated version.";
